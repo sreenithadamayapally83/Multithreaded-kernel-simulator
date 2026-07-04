@@ -1,0 +1,15 @@
+# Compiled Binaries
+kernel_sim
+test_runner
+*.o
+*.out
+
+# Build Directory
+build/
+
+# Local Logs and Workloads
+logs/workload.json
+
+# IDE and System Files
+.vscode/
+.DS_Store
