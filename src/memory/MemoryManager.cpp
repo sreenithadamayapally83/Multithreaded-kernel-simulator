@@ -19,6 +19,10 @@ MemoryManager::~MemoryManager()
 void MemoryManager::registerProcess(int pid, size_t numPages)
 {
     memoryMutex.lock();
+    if (processPageTables.find(pid) != processPageTables.end())
+    {
+        delete processPageTables[pid];
+    }
     processPageTables[pid] = new PageTable(numPages);
     memoryMutex.unlock();
 }
@@ -26,7 +30,13 @@ void MemoryManager::registerProcess(int pid, size_t numPages)
 void MemoryManager::unregisterProcess(int pid)
 {
     memoryMutex.lock();
-    // Clearing RAM frames held by this process
+    auto it = processPageTables.find(pid);
+    if (it == processPageTables.end())
+    {
+        memoryMutex.unlock();
+        return;
+    }
+
     for (size_t i = 0; i < physicalRAM.size(); ++i)
     {
         if (physicalRAM[i].pid == pid)
@@ -35,8 +45,8 @@ void MemoryManager::unregisterProcess(int pid)
             physicalRAM[i].pid = -1;
         }
     }
-    delete processPageTables[pid];
-    processPageTables.erase(pid);
+    delete it->second;
+    processPageTables.erase(it);
     memoryMutex.unlock();
 }
 
@@ -46,7 +56,7 @@ int MemoryManager::findFreeFrame()
     {
         if (!physicalRAM[i].allocated) return static_cast<int>(i);
     }
-    return -1; // No space
+    return -1;
 }
 
 int MemoryManager::evictLRUFrame()
@@ -61,7 +71,7 @@ int MemoryManager::evictLRUFrame()
             int ownerPid = physicalRAM[i].pid;
             size_t ownerPage = physicalRAM[i].pageNum;
             PageTable* table = processPageTables[ownerPid];
-            
+
             long long lastAccess = table->getEntry(ownerPage).lastUsed;
             if (oldestTime == -1 || lastAccess < oldestTime)
             {
@@ -75,23 +85,29 @@ int MemoryManager::evictLRUFrame()
     {
         int victimPid = physicalRAM[targetFrame].pid;
         size_t victimPage = physicalRAM[targetFrame].pageNum;
-        
-        std::cout << "  [LRU Eviction] Evicting Frame " << targetFrame 
+
+        std::cout << "  [LRU Eviction] Evicting Frame " << targetFrame
                   << " (Owned by PID " << victimPid << ", Page " << victimPage << ")\n";
-                  
+
         processPageTables[victimPid]->invalidatePage(victimPage);
     }
-    
+
     return targetFrame;
 }
 
 int MemoryManager::accessMemory(int pid, size_t virtualAddress, PCB* pcb)
 {
     memoryMutex.lock();
-    systemClockTicks++;
+    auto it = processPageTables.find(pid);
+    if (it == processPageTables.end() || physicalRAM.empty())
+    {
+        memoryMutex.unlock();
+        return -1;
+    }
 
+    systemClockTicks++;
     size_t pageNum = virtualAddress / Config::PAGE_SIZE;
-    PageTable* table = processPageTables[pid];
+    PageTable* table = it->second;
 
     if (pageNum >= table->getPageCount())
     {
@@ -108,13 +124,12 @@ int MemoryManager::accessMemory(int pid, size_t virtualAddress, PCB* pcb)
         return frame;
     }
 
-    // Page Fault Occurred
     std::cout << "  [Page Fault] PID " << pid << " missed Page " << pageNum << "\n";
     if (pcb != nullptr)
     {
-        pcb->incrementPageFaults(); // Registering miss count into metrics system
+        pcb->incrementPageFaults();
     }
-    
+
     int frameNum = findFreeFrame();
     if (frameNum == -1)
     {

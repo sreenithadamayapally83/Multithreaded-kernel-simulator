@@ -5,15 +5,27 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Automatically fetch nlohmann_json (works cleanly on Windows & Linux without apt)
 include(FetchContent)
+
+# 1. Fetch nlohmann_json
 FetchContent_Declare(
     nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
-FetchContent_MakeAvailable(nlohmann_json)
 
-# Core simulator library (reused by both main executable and unit tests)
+# 2. Fetch GoogleTest
+FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+# Prevent GoogleTest from overriding parent compiler/linker settings on Windows
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+
+FetchContent_MakeAvailable(nlohmann_json googletest)
+
+# Core simulator library
 add_library(kernel_core STATIC
     src/pcb/PCB.cpp
     src/scheduler/Scheduler.cpp
@@ -40,3 +52,16 @@ endif()
 # Main Simulator Executable
 add_executable(kernel_sim src/main.cpp)
 target_link_libraries(kernel_sim PRIVATE kernel_core)
+
+# GoogleTest Suite
+enable_testing()
+add_executable(kernel_tests
+    tests/test_pcb.cpp
+    tests/test_memory.cpp
+    tests/test_scheduler.cpp
+    tests/test_resources.cpp
+)
+target_link_libraries(kernel_tests PRIVATE kernel_core GTest::gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(kernel_tests)

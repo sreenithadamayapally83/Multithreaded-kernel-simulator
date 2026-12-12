@@ -25,16 +25,16 @@ ResourceManager::~ResourceManager()
 bool ResourceManager::acquireResourceUnordered(int pid, int resourceId)
 {
     if (resourceId < 0 || resourceId >= static_cast<int>(systemResources.size())) return false;
-    
+
     ResourceUnit* res = systemResources[resourceId];
-    
+
     managerMutex.lock();
     std::cout << "  [Resource Check] PID " << pid << " attempting to lock " << res->name << " (Unordered)\n";
     managerMutex.unlock();
 
     res->resourceLock.lock();
     res->holdingPid = pid;
-    
+
     return true;
 }
 
@@ -42,9 +42,19 @@ bool ResourceManager::acquireResourceOrdered(int pid, const std::vector<int>& re
 {
     if (requestedIds.empty()) return true;
 
-    // Sorting resource IDs to strictly enforce incremental ordering (Enforcing Resource Ordering)
+    // Validate bounds before acquiring any locks to prevent partial acquisition
+    for (int id : requestedIds)
+    {
+        if (id < 0 || id >= static_cast<int>(systemResources.size()))
+        {
+            return false;
+        }
+    }
+
+    // Sort and deduplicate IDs so duplicate requests never self-deadlock
     std::vector<int> sortedIds = requestedIds;
     std::sort(sortedIds.begin(), sortedIds.end());
+    sortedIds.erase(std::unique(sortedIds.begin(), sortedIds.end()), sortedIds.end());
 
     managerMutex.lock();
     std::cout << "  [Deadlock Prevention] PID " << pid << " requesting resources in enforced order: ";
@@ -52,25 +62,25 @@ bool ResourceManager::acquireResourceOrdered(int pid, const std::vector<int>& re
     std::cout << "\n";
     managerMutex.unlock();
 
-    // Locking resources sequentially based on sorted IDs
     for (int id : sortedIds)
     {
-        if (id >= 0 && id < static_cast<int>(systemResources.size()))
-        {
-            systemResources[id]->resourceLock.lock();
-            systemResources[id]->holdingPid = pid;
-        }
+        systemResources[id]->resourceLock.lock();
+        systemResources[id]->holdingPid = pid;
     }
     return true;
 }
 
 void ResourceManager::releaseResources(int pid, const std::vector<int>& resourceIds)
 {
+    std::vector<int> uniqueIds = resourceIds;
+    std::sort(uniqueIds.begin(), uniqueIds.end());
+    uniqueIds.erase(std::unique(uniqueIds.begin(), uniqueIds.end()), uniqueIds.end());
+
     managerMutex.lock();
     std::cout << "  [Resource Release] PID " << pid << " releasing allocated resources.\n";
     managerMutex.unlock();
 
-    for (int id : resourceIds)
+    for (int id : uniqueIds)
     {
         if (id >= 0 && id < static_cast<int>(systemResources.size()))
         {

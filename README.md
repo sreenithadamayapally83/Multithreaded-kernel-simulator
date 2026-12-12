@@ -2,7 +2,7 @@
 
 A C++20 operating system kernel subsystem simulator modeling preemptive process scheduling, demand-paged virtual memory with LRU page replacement, and deadlock-free resource allocation, paired with an automated Python workload generator and telemetry benchmarking suite.
 
-![Build Status](https://img.shields.io/badge/build-in_progress-yellow)
+[![C++20 Cross-Platform & Sanitizer CI](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
