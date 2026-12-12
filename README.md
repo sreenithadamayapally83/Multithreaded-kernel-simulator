@@ -11,6 +11,7 @@ A deterministic, multi-policy C++20 operating system kernel subsystem simulator 
 
 ## System Architecture
 
+```text
 +-------------------------------------------------------------------------+
 |                    KernelSimulator (src/kernel)                         |
 |   - Reproducible JSON Workload Loader & Telemetry Collector             |
@@ -42,6 +43,8 @@ v
 |   - Linux/POSIX     : pthread_mutex_t, pthread_cond_t, pthread_create   |
 +-------------------------------------------------------------------------+
 
+
+```
 
 ---
 
