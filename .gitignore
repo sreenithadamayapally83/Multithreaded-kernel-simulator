@@ -13,3 +13,5 @@ logs/workload.json
 # IDE and System Files
 .vscode/
 .DS_Store
+build/
+

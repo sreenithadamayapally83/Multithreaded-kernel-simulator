@@ -7,26 +7,32 @@
 #include <cstdlib>
 #include <iomanip>
 #include <fstream>
-#include <nlohmann/json.hpp> 
+#include <nlohmann/json.hpp>
 
-// Enforce namespace globally for this file scope
 using json = nlohmann::json;
 
-KernelSimulator::KernelSimulator() 
-    : memoryManager(Config::PHYSICAL_FRAMES), resourceManager(4), isRunning(false), cpuThread(0) {}
+KernelSimulator::KernelSimulator()
+    : memoryManager(Config::PHYSICAL_FRAMES), resourceManager(4), isRunning(false) {}
 
-KernelSimulator::~KernelSimulator() {}
+KernelSimulator::~KernelSimulator()
+{
+    for (PCB* p : allProcesses)
+    {
+        delete p;
+    }
+    allProcesses.clear();
+}
 
 void KernelSimulator::initializeSimulation()
 {
     std::cout << "[Kernel] Initializing Phase 5 Metric Benchmark Kernel...\n";
     std::string workloadPath = "logs/workload.json";
-    
+
     std::ifstream file(workloadPath);
     if (!file.is_open())
     {
         std::cerr << "[Kernel Error] CRITICAL: Could not find workload file at " << workloadPath << "\n";
-        std::cerr << "               Please run 'python3 scripts/workload_generator.py' first.\n";
+        std::cerr << "               Please run 'python scripts/workload_generator.py' first.\n";
         exit(1);
     }
 
@@ -34,18 +40,18 @@ void KernelSimulator::initializeSimulation()
     file >> workloadData;
 
     std::cout << "[Kernel] Loading processes from generated workload profile...\n";
-    
+
     for (const auto& proc : workloadData["processes"])
     {
         int pid = proc["pid"];
         int burstTime = proc["burst_time"];
-        
+
         PCB* p = new PCB(pid, burstTime);
         memoryManager.registerProcess(pid, Config::VIRTUAL_PAGES);
         scheduler.addProcess(p);
-        
+
         allProcesses.push_back(p);
-        std::cout << "  » Loaded PID " << pid << " [Burst: " << burstTime << "]\n";
+        std::cout << "  >> Loaded PID " << pid << " [Burst: " << burstTime << "]\n";
     }
     std::cout << "[Kernel] Successfully registered " << allProcesses.size() << " processes to execution queue.\n\n";
 }
@@ -74,14 +80,13 @@ void KernelSimulator::runCpuCore()
         }
 
         PCB* currentProcess = scheduler.getNextProcess();
-        
+
         if (currentProcess != nullptr)
         {
             int pid = currentProcess->getPID();
-            
-            // Dynamic deadlock-free resource demands 
+
             std::vector<int> neededResources;
-            if (pid % 3 == 0) neededResources = {1, 0}; 
+            if (pid % 3 == 0) neededResources = {1, 0};
             else if (pid % 3 == 1) neededResources = {2, 3};
             else neededResources = {0, 2, 3};
 
@@ -89,7 +94,7 @@ void KernelSimulator::runCpuCore()
 
             size_t targetPage = rand() % Config::VIRTUAL_PAGES;
             size_t virtualAddress = (targetPage * Config::PAGE_SIZE) + (rand() % 100);
-            
+
             memoryManager.accessMemory(pid, virtualAddress, currentProcess);
 
             currentProcess->run();
@@ -113,27 +118,28 @@ void KernelSimulator::runCpuCore()
 void KernelSimulator::runSimulation()
 {
     std::cout << "\n[Kernel] Spawning Threads and Launching Benchmark Performance Suites\n";
-    
+
     auto startTime = std::chrono::steady_clock::now();
     isRunning = true;
 
-    pthread_create(&cpuThread, nullptr, &KernelSimulator::cpuWorkerRoutine, this);
-    pthread_join(cpuThread, nullptr);
-    
+    cpuThread.start(&KernelSimulator::cpuWorkerRoutine, this);
+    cpuThread.join();
+
     auto endTime = std::chrono::steady_clock::now();
     isRunning = false;
-    
+
     long long totalDurationMs = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
+    if (totalDurationMs == 0) totalDurationMs = 1;
 
     std::cout << "                     SYSTEM PERFORMANCE METRICS                     \n";
-    std::cout << std::left << std::setw(6) << "PID" 
-              << std::setw(12) << "Burst Time" 
-              << std::setw(16) << "Turnaround (ms)" 
-              << std::setw(14) << "Latency (ms)" 
+    std::cout << std::left << std::setw(6) << "PID"
+              << std::setw(12) << "Burst Time"
+              << std::setw(16) << "Turnaround (ms)"
+              << std::setw(14) << "Latency (ms)"
               << "Page Faults\n";
 
     double totalWait = 0, totalTurnaround = 0, totalFaults = 0;
-    
+
     for (PCB* p : allProcesses)
     {
         std::cout << std::left << std::setw(6) << p->getPID()
