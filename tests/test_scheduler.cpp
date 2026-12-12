@@ -99,3 +99,128 @@ TEST(SyncPrimitivesTest, MutexProtectsSharedCounterUnderContention) {
 
     EXPECT_EQ(sharedCounter, kThreads * kIters);
 }
+
+TEST(MultiPolicySchedulerTest, FCFSRunsToCompletionWithMinimalContextSwitches) {
+    Scheduler sched(SchedulingPolicy::FCFS);
+    PCB p1(1, 5), p2(2, 3);
+    sched.addProcess(&p1);
+    sched.addProcess(&p2);
+
+    PCB* first = sched.getNextProcess();
+    ASSERT_EQ(first->getPID(), 1);
+    EXPECT_EQ(sched.getQuantumForProcess(first), 5);
+    for (int i = 0; i < 5; ++i) first->run();
+    EXPECT_TRUE(first->isFinished());
+
+    PCB* second = sched.getNextProcess();
+    ASSERT_EQ(second->getPID(), 2);
+    EXPECT_EQ(sched.getQuantumForProcess(second), 3);
+    for (int i = 0; i < 3; ++i) second->run();
+    EXPECT_TRUE(second->isFinished());
+    EXPECT_EQ(sched.getContextSwitches(), 2);
+}
+
+TEST(MultiPolicySchedulerTest, RoundRobinSlicesQuantumAndRequeuesUnfinished) {
+    Scheduler sched(SchedulingPolicy::ROUND_ROBIN, 2);
+    PCB p1(1, 5), p2(2, 2);
+    sched.addProcess(&p1);
+    sched.addProcess(&p2);
+
+    PCB* first = sched.getNextProcess();
+    EXPECT_EQ(first->getPID(), 1);
+    EXPECT_EQ(sched.getQuantumForProcess(first), 2);
+    first->run(); first->run();
+    sched.onQuantumExpired(first); // 3 ticks left -> back of queue
+
+    PCB* second = sched.getNextProcess();
+    EXPECT_EQ(second->getPID(), 2);
+    second->run(); second->run();
+    EXPECT_TRUE(second->isFinished());
+
+    PCB* third = sched.getNextProcess();
+    EXPECT_EQ(third->getPID(), 1);
+    EXPECT_EQ(third->getRemainingTime(), 3);
+}
+
+TEST(MultiPolicySchedulerTest, PriorityAgingPreventsStarvationOfLowPriorityProcess) {
+    Scheduler sched(SchedulingPolicy::PRIORITY_AGING);
+    PCB lowPrio(1, 2, 9); // Lowest priority (9)
+    sched.addProcess(&lowPrio);
+
+    bool lowPrioDispatched = false;
+    int lowestObservedPrio = lowPrio.getEffectivePriority();
+
+    // Continuously inject priority-1 jobs; aging must promote lowPrio until it is dispatched
+    for (int batch = 0; batch < 35; ++batch) {
+        PCB* high = new PCB(100 + batch, 1, 1);
+        sched.addProcess(high);
+        lowestObservedPrio = std::min(lowestObservedPrio, lowPrio.getEffectivePriority());
+
+        PCB* next = sched.getNextProcess();
+        if (next == &lowPrio) {
+            lowPrioDispatched = true;
+            break;
+        }
+        next->run();
+    }
+
+    EXPECT_LT(lowestObservedPrio, 9);
+    EXPECT_TRUE(lowPrioDispatched);
+}
+
+TEST(MultiPolicySchedulerTest, MLFQDemotesCpuBoundJobAndAppliesPeriodicBoost) {
+    Scheduler sched(SchedulingPolicy::MLFQ);
+    PCB cpuBound(1, 10, 5);
+    sched.addProcess(&cpuBound);
+
+    // Dispatch 1: Q0 (quantum 1) -> demotes to Q1
+    PCB* d1 = sched.getNextProcess();
+    EXPECT_EQ(d1->getMlfqLevel(), 0);
+    EXPECT_EQ(sched.getQuantumForProcess(d1), 1);
+    d1->run();
+    sched.onQuantumExpired(d1);
+    EXPECT_EQ(cpuBound.getMlfqLevel(), 1);
+
+    // Dispatch 2: Q1 (quantum 2) -> demotes to Q2
+    PCB* d2 = sched.getNextProcess();
+    EXPECT_EQ(sched.getQuantumForProcess(d2), 2);
+    d2->run(); d2->run();
+    sched.onQuantumExpired(d2);
+    EXPECT_EQ(cpuBound.getMlfqLevel(), 2);
+    EXPECT_EQ(sched.getQuantumForProcess(&cpuBound), 4);
+}
+
+TEST(MultiPolicySchedulerTest, MLFQPeriodicBoostResetsDemotedProcessesAtDispatch10) {
+    Scheduler sched(SchedulingPolicy::MLFQ);
+    PCB background(1, 20, 5);
+    sched.addProcess(&background);
+
+    // Demote background job to Q2
+    PCB* p = sched.getNextProcess(); // dispatch 1
+    p->run();
+    sched.onQuantumExpired(p);       // now Q1
+    p = sched.getNextProcess();      // dispatch 2
+    p->run();
+    sched.onQuantumExpired(p);       // now Q2
+    EXPECT_EQ(background.getMlfqLevel(), 2);
+
+    // Run 8 short jobs to hit dispatchCounter == 10 and trigger starvation boost
+    for (int i = 0; i < 8; ++i) {
+        PCB shortJob(50 + i, 1, 1);
+        sched.addProcess(&shortJob);
+        PCB* sj = sched.getNextProcess();
+        sj->run();
+    }
+
+    EXPECT_EQ(background.getMlfqLevel(), 0);
+}
+
+TEST(PCBMetricsTest, TracksFirstDispatchResponseTime) {
+    PCB pcb(77, 3, 2);
+    pcb.setState(ProcessState::READY);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    pcb.setState(ProcessState::RUNNING);
+    EXPECT_GE(pcb.getResponseTimeMs(), 15);
+}
+
+

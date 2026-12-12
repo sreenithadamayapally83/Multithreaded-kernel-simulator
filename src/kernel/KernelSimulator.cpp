@@ -7,12 +7,18 @@
 #include <cstdlib>
 #include <iomanip>
 #include <fstream>
+#include <cmath>
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 
-KernelSimulator::KernelSimulator()
-    : memoryManager(Config::PHYSICAL_FRAMES), resourceManager(4), isRunning(false) {}
+KernelSimulator::KernelSimulator(SchedulingPolicy policy, int quantum, int tickDelayMs)
+    : scheduler(policy, quantum),
+      memoryManager(Config::PHYSICAL_FRAMES),
+      resourceManager(4),
+      isRunning(false),
+      tickDelayMs(tickDelayMs)
+{}
 
 KernelSimulator::~KernelSimulator()
 {
@@ -23,10 +29,10 @@ KernelSimulator::~KernelSimulator()
     allProcesses.clear();
 }
 
-void KernelSimulator::initializeSimulation()
+void KernelSimulator::initializeSimulation(const std::string& workloadPath)
 {
-    std::cout << "[Kernel] Initializing Phase 5 Metric Benchmark Kernel...\n";
-    std::string workloadPath = "logs/workload.json";
+    std::cout << "[Kernel] Initializing Benchmark Kernel [Policy: "
+              << scheduler.getPolicyName() << "]...\n";
 
     std::ifstream file(workloadPath);
     if (!file.is_open())
@@ -39,21 +45,19 @@ void KernelSimulator::initializeSimulation()
     json workloadData;
     file >> workloadData;
 
-    std::cout << "[Kernel] Loading processes from generated workload profile...\n";
-
     for (const auto& proc : workloadData["processes"])
     {
         int pid = proc["pid"];
         int burstTime = proc["burst_time"];
+        int priority = proc.value("priority", 5);
 
-        PCB* p = new PCB(pid, burstTime);
+        PCB* p = new PCB(pid, burstTime, priority);
         memoryManager.registerProcess(pid, Config::VIRTUAL_PAGES);
         scheduler.addProcess(p);
 
         allProcesses.push_back(p);
-        std::cout << "  >> Loaded PID " << pid << " [Burst: " << burstTime << "]\n";
     }
-    std::cout << "[Kernel] Successfully registered " << allProcesses.size() << " processes to execution queue.\n\n";
+    std::cout << "[Kernel] Registered " << allProcesses.size() << " processes to ready queue.\n";
 }
 
 void* KernelSimulator::cpuWorkerRoutine(void* arg)
@@ -65,7 +69,7 @@ void* KernelSimulator::cpuWorkerRoutine(void* arg)
 
 void KernelSimulator::runCpuCore()
 {
-    srand(static_cast<unsigned>(time(nullptr)));
+    srand(42u); // Deterministic seed so policy comparisons use identical memory access patterns
 
     while (isRunning)
     {
@@ -92,20 +96,26 @@ void KernelSimulator::runCpuCore()
 
             resourceManager.acquireResourceOrdered(pid, neededResources);
 
-            size_t targetPage = rand() % Config::VIRTUAL_PAGES;
-            size_t virtualAddress = (targetPage * Config::PAGE_SIZE) + (rand() % 100);
+            int ticksToRun = scheduler.getQuantumForProcess(currentProcess);
+            for (int t = 0; t < ticksToRun && !currentProcess->isFinished(); ++t)
+            {
+                size_t targetPage = rand() % Config::VIRTUAL_PAGES;
+                size_t virtualAddress = (targetPage * Config::PAGE_SIZE) + (rand() % 100);
 
-            memoryManager.accessMemory(pid, virtualAddress, currentProcess);
+                memoryManager.accessMemory(pid, virtualAddress, currentProcess);
+                currentProcess->run();
 
-            currentProcess->run();
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(Config::SIMULATION_SPEED_MS));
+                if (tickDelayMs > 0)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(tickDelayMs));
+                }
+            }
 
             resourceManager.releaseResources(pid, neededResources);
 
             if (!currentProcess->isFinished())
             {
-                scheduler.addProcess(currentProcess);
+                scheduler.onQuantumExpired(currentProcess);
             }
             else
             {
@@ -117,8 +127,6 @@ void KernelSimulator::runCpuCore()
 
 void KernelSimulator::runSimulation()
 {
-    std::cout << "\n[Kernel] Spawning Threads and Launching Benchmark Performance Suites\n";
-
     auto startTime = std::chrono::steady_clock::now();
     isRunning = true;
 
@@ -131,35 +139,58 @@ void KernelSimulator::runSimulation()
     long long totalDurationMs = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
     if (totalDurationMs == 0) totalDurationMs = 1;
 
-    std::cout << "                     SYSTEM PERFORMANCE METRICS                     \n";
+    std::cout << "\n================ SYSTEM PERFORMANCE METRICS [" << scheduler.getPolicyName() << "] ================\n";
     std::cout << std::left << std::setw(6) << "PID"
-              << std::setw(12) << "Burst Time"
-              << std::setw(16) << "Turnaround (ms)"
-              << std::setw(14) << "Latency (ms)"
+              << std::setw(10) << "Prio"
+              << std::setw(8) << "Burst"
+              << std::setw(15) << "Turnaround(ms)"
+              << std::setw(13) << "Wait(ms)"
+              << std::setw(13) << "Resp(ms)"
               << "Page Faults\n";
 
-    double totalWait = 0, totalTurnaround = 0, totalFaults = 0;
+    double totalWait = 0.0, totalTurnaround = 0.0, totalResponse = 0.0, totalFaults = 0.0;
+    double sumX = 0.0, sumX2 = 0.0;
+    const double n = static_cast<double>(allProcesses.size());
 
     for (PCB* p : allProcesses)
     {
+        long long tat = std::max(1LL, p->getTurnaroundTimeMs());
+        long long wait = p->getWaitTimeMs();
+        long long resp = p->getResponseTimeMs();
+
         std::cout << std::left << std::setw(6) << p->getPID()
-                  << std::setw(12) << p->getBurstTime()
-                  << std::setw(16) << p->getTurnaroundTimeMs()
-                  << std::setw(14) << p->getWaitTimeMs()
+                  << std::setw(10) << p->getBasePriority()
+                  << std::setw(8) << p->getBurstTime()
+                  << std::setw(15) << tat
+                  << std::setw(13) << wait
+                  << std::setw(13) << resp
                   << p->getPageFaults() << "\n";
 
-        totalWait += p->getWaitTimeMs();
-        totalTurnaround += p->getTurnaroundTimeMs();
+        totalWait += wait;
+        totalTurnaround += tat;
+        totalResponse += resp;
         totalFaults += p->getPageFaults();
+
+        // Normalized service rate x_i = burst_time / turnaround_time for Jain's Fairness Index
+        double xi = static_cast<double>(p->getBurstTime()) / static_cast<double>(tat);
+        sumX += xi;
+        sumX2 += xi * xi;
     }
 
-    double throughput = (static_cast<double>(allProcesses.size()) / totalDurationMs) * 1000.0;
+    double throughput = (n / totalDurationMs) * 1000.0;
+    double jainsFairness = (n > 0 && sumX2 > 0.0) ? ((sumX * sumX) / (n * sumX2)) : 1.0;
 
-    std::cout << std::fixed << std::setprecision(2);
+    std::cout << std::fixed << std::setprecision(3);
+    std::cout << "--------------------------------------------------------------------------\n";
+    std::cout << "Scheduling Policy           : " << scheduler.getPolicyName() << "\n";
     std::cout << "System Execution Throughput : " << throughput << " processes/sec\n";
-    std::cout << "Average Queue Latency       : " << (totalWait / allProcesses.size()) << " ms\n";
-    std::cout << "Average Turnaround Duration : " << (totalTurnaround / allProcesses.size()) << " ms\n";
+    std::cout << "Average Queue Latency       : " << (totalWait / n) << " ms\n";
+    std::cout << "Average Response Time       : " << (totalResponse / n) << " ms\n";
+    std::cout << "Average Turnaround Duration : " << (totalTurnaround / n) << " ms\n";
+    std::cout << "Context Switches            : " << scheduler.getContextSwitches() << "\n";
+    std::cout << "Jain's Fairness Index       : " << jainsFairness << " (1.000 = ideal)\n";
     std::cout << "Total Page Fault Interrupts : " << static_cast<int>(totalFaults) << " faults\n";
+    std::cout << "==========================================================================\n";
 
     for (PCB* p : allProcesses) delete p;
     allProcesses.clear();

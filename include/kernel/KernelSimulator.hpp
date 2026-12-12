@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <string>
 #include "../pcb/PCB.hpp"
 #include "../scheduler/Scheduler.hpp"
 #include "../memory/MemoryManager.hpp"
@@ -15,15 +16,18 @@ private:
     ResourceManager resourceManager;
     std::vector<PCB*> allProcesses;
     bool isRunning;
+    int tickDelayMs;
     KernelThread cpuThread;
 
     static void* cpuWorkerRoutine(void* arg);
     void runCpuCore();
 
 public:
-    KernelSimulator();
+    KernelSimulator(SchedulingPolicy policy = SchedulingPolicy::ROUND_ROBIN,
+                    int quantum = 2,
+                    int tickDelayMs = 100);
     ~KernelSimulator();
 
-    void initializeSimulation();
+    void initializeSimulation(const std::string& workloadPath = "logs/workload.json");
     void runSimulation();
 };

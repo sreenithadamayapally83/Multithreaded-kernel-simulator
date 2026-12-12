@@ -8,3 +8,11 @@ enum class ProcessState
     WAITING,
     TERMINATED
 };
+
+enum class SchedulingPolicy
+{
+    FCFS,
+    ROUND_ROBIN,
+    PRIORITY_AGING,
+    MLFQ
+};
