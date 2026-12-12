@@ -1,6 +1,6 @@
 # Modular Multithreaded Kernel & RTOS Simulator
 
-[![C++20 Cross-Platform & Sanitizer CI](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml)
+[![C++20 Cross-Platform & Sanitizer CI](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml/badge.svg)]([https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml))
 ![Language](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
 ![Sanitizers](https://img.shields.io/badge/TSan%20%7C%20ASan%20%7C%20UBSan-Clean-brightgreen)
 ![Tests](https://img.shields.io/badge/GoogleTest-34%2F34%20Passing-brightgreen)
@@ -18,23 +18,20 @@ flowchart TD
         PCB["Process Control Blocks (PCB)<br/>NEW -> READY -> RUNNING -> BLOCKED -> TERMINATED"]
         Q <--> PCB
     end
-
     subgraph VMM["Virtual Memory Manager (MMU)"]
         PT["Per-Process Page Tables<br/>VPN -> PFN Translation"]
         LRU["Physical Frame Pool<br/>Demand Paging + LRU Eviction"]
         PT <--> LRU
     end
-
     subgraph Sync["Deadlock-Free Resource Manager"]
         ORD["Canonical Resource Ordering<br/>Sorted Lock Acquisition (Prevents Circular Wait)"]
     end
-
     PCB -->|"Memory Access / Page Fault"| PT
     PCB -->|"Batch Resource Request"| ORD
-
     style Sched fill:#1e293b,stroke:#38bdf8,color:#f8fafc
     style VMM fill:#0f172a,stroke:#22c55e,color:#f8fafc
     style Sync fill:#1e293b,stroke:#a855f7,color:#f8fafc
+```
 
 ---
 
@@ -54,4 +51,4 @@ flowchart TD
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-```r
+```
