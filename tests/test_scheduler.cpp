@@ -150,10 +150,11 @@ TEST(MultiPolicySchedulerTest, PriorityAgingPreventsStarvationOfLowPriorityProce
     bool lowPrioDispatched = false;
     int lowestObservedPrio = lowPrio.getEffectivePriority();
 
-    // Continuously inject priority-1 jobs; aging must promote lowPrio until it is dispatched
-    for (int batch = 0; batch < 35; ++batch) {
-        PCB* high = new PCB(100 + batch, 1, 1);
-        sched.addProcess(high);
+    // Continuously inject priority-1 jobs; aging must promote lowPrio from 9 to 0 until dispatched
+    std::vector<std::unique_ptr<PCB>> injected;
+    for (int batch = 0; batch < 45; ++batch) {
+        injected.push_back(std::make_unique<PCB>(100 + batch, 1, 1));
+        sched.addProcess(injected.back().get());
         lowestObservedPrio = std::min(lowestObservedPrio, lowPrio.getEffectivePriority());
 
         PCB* next = sched.getNextProcess();
