@@ -1,6 +1,6 @@
 # Modular Multithreaded Kernel & RTOS Simulator
 
-[![C++20 Cross-Platform & Sanitizer CI](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml/badge.svg)]([https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml))
+[![C++20 Cross-Platform & Sanitizer CI](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/sreenithadamayapally83/Multithreaded-kernel-simulator/actions/workflows/ci.yml)
 ![Language](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
 ![Sanitizers](https://img.shields.io/badge/TSan%20%7C%20ASan%20%7C%20UBSan-Clean-brightgreen)
 ![Tests](https://img.shields.io/badge/GoogleTest-34%2F34%20Passing-brightgreen)
@@ -39,11 +39,11 @@ flowchart TD
 
 | Subsystem | Policies / Algorithms | Verification |
 | :--- | :--- | :--- |
-| **Multi-Policy Scheduler** | FCFS, Round-Robin (time-quantum preemption), Priority + Dynamic Aging (starvation prevention), 3-Level MLFQ with periodic priority boost | Verified across 34 GoogleTests + Jain Fairness telemetry |
+| **Multi-Policy Scheduler** | FCFS, Round-Robin (time-quantum preemption), Priority + Dynamic Aging (starvation prevention), 3-Level MLFQ with periodic priority boost | Verified across 34 GoogleTests + 4 end-to-end policy smoke tests (`fcfs`, `rr`, `priority`, `mlfq`) + Jain Fairness telemetry |
 | **Demand-Paged Virtual Memory** | Page table translation, cold-miss frame allocation, LRU page-fault victim eviction, dirty-page writeback tracking | Bounds-checked & leak-free under Linux ASan + UBSan |
 | **Deadlock Prevention Engine** | Enforces strict global resource ID ordering (`R_i < R_j`) and deduplication before mutex acquisition | Zero deadlocks under concurrent TSan stress tests |
 
----
+> **Scope Note — Simulation Model:** A single thread acts as the CPU; scheduling ticks and time slices are simulated without hardware interrupts. The 8-thread concurrent stress test targets the deadlock-free resource manager.
 
 ## Build & Run
 
