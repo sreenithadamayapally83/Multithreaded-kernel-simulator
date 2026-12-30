@@ -65,3 +65,6 @@ target_link_libraries(kernel_tests PRIVATE kernel_core GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(kernel_tests)
+foreach(p fcfs rr priority mlfq)
+    add_test(NAME e2e_${p} COMMAND kernel_sim --policy ${p} --tick-ms 0 --workload ${CMAKE_SOURCE_DIR}/tests/workload.json)
+endforeach()
